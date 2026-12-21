@@ -1,0 +1,17 @@
+# Organization defaults built into this daim distribution.
+#
+# daim setup may write the `defaults` into an absent recall configuration and
+# prints the `suggestions` afterwards. It never changes an existing
+# configuration. The `formula` section tells the release workflow's formula
+# renderer how Homebrew downloads release archives. A distribution for an
+# organization replaces this file; the format is validated by
+# distribution/distribution.go.
+#
+# This distribution has no organization defaults: setup activates the agent
+# skills and explains how to configure a personal bundle. Its formula
+# downloads release archives without authentication, from a public repository.
+schema_version: 1
+setup:
+  defaults: []
+  suggestions: []
+formula: {}

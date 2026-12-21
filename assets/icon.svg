@@ -1,0 +1,13 @@
+<svg viewBox="10 20 140 140" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="daim">
+  <style>
+    .ink { fill: #2a1b12; }
+    .caramel { fill: #cf9a2c; }
+    @media (prefers-color-scheme: dark) {
+      .ink { fill: #f2e9dc; }
+      .caramel { fill: #ebb440; }
+    }
+  </style>
+  <rect class="ink" x="21" y="79" width="34" height="36" rx="7"/>
+  <rect class="ink" x="105" y="79" width="34" height="36" rx="7"/>
+  <rect class="caramel" x="63" y="63" width="34" height="36" rx="7"/>
+</svg>

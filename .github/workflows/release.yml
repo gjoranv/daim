@@ -1,0 +1,343 @@
+name: Release
+
+# Pushing a vMAJOR.MINOR.PATCH tag on main publishes a release; a tag with a
+# -prerelease suffix publishes a prerelease that never updates a tap.
+#
+# Releases are immutable once published, so everything is built and verified
+# first, uploaded to a draft, and checked there before publication. The draft
+# has no public tag or assets until then.
+#
+# Running the workflow manually performs a dry run from the selected branch: it
+# builds, verifies, and uploads to a draft under a throwaway prerelease
+# version, checks the draft, and deletes it. It publishes nothing, creates no
+# tag, and never updates a tap.
+#
+# Each distribution owns publish-tap.yml beside this file. This workflow calls
+# it in dry-run mode during a dry run, so the distribution can check its tap
+# credentials, and after it publishes a stable release, so the distribution can
+# update its tap. docs/releasing.md describes the hook's inputs.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+# Build with the latest patch in the supported Go series. go.mod sets the minimum.
+env:
+  GO_VERSION: '1.26.x'
+
+jobs:
+  check:
+    name: Check release tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.tag.outputs.version }}
+      prerelease: ${{ steps.tag.outputs.prerelease }}
+      dry_run: ${{ steps.tag.outputs.dry_run }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Check tag and version order
+        id: tag
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            tag="v0.0.0-dry-run.$GITHUB_RUN_NUMBER"
+            echo "Dry run of $GITHUB_REF_NAME at $GITHUB_SHA as $tag"
+            {
+              echo "tag=$tag"
+              echo "version=${tag#v}"
+              echo "prerelease=true"
+              echo "dry_run=true"
+            } >> "$GITHUB_OUTPUT"
+          else
+            .github/scripts/check-release-tag.sh "$GITHUB_REF_NAME"
+            {
+              echo "tag=$GITHUB_REF_NAME"
+              echo "dry_run=false"
+            } >> "$GITHUB_OUTPUT"
+          fi
+
+  test:
+    name: Test (${{ matrix.os }})
+    needs: check
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+
+      - name: Test
+        run: go test ./...
+
+  build:
+    name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
+    needs: [check, test]
+    runs-on: ubuntu-latest
+    strategy:
+      # A secondary platform may fail without stopping the others; publish
+      # omits it, and only the primary darwin/arm64 package is required.
+      fail-fast: false
+      matrix:
+        goos: [darwin, linux]
+        goarch: [arm64, amd64]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+
+      - name: Build and package
+        env:
+          TARGET_GOOS: ${{ matrix.goos }}
+          TARGET_GOARCH: ${{ matrix.goarch }}
+          VERSION: ${{ needs.check.outputs.tag }}
+        run: |
+          set -euo pipefail
+
+          # Build output stays outside the checkout: Go counts untracked files
+          # as modifications and would stamp the binary as dirty.
+          build="$RUNNER_TEMP/build"
+          dist="$RUNNER_TEMP/dist"
+          mkdir -p "$build" "$dist"
+
+          commit="$(git rev-parse HEAD)"
+          build_date="$(TZ=UTC0 git log -1 --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd)"
+
+          # No -trimpath: it drops the linker flags from the build information
+          # that packaging uses to check the cross-compiled binary's identity.
+          CGO_ENABLED=0 GOOS="$TARGET_GOOS" GOARCH="$TARGET_GOARCH" go build \
+            -o "$build/daim" \
+            -ldflags "-s -w -X main.version=$VERSION -X main.commit=$commit -X main.buildDate=$build_date" \
+            ./cmd/daim
+
+          go run ./internal/release/mkpackage \
+            -executable "$build/daim" -version "$VERSION" -commit "$commit" -out "$dist"
+
+      - name: Upload package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: package-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+
+  verify:
+    name: Verify darwin/arm64 package
+    needs: [check, test, build]
+    # Run even if a secondary build failed; the primary package is required.
+    if: ${{ !cancelled() && needs.check.result == 'success' && needs.test.result == 'success' }}
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Download package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: package-darwin-arm64
+          path: dist
+
+      - name: Verify package
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$(uname -sm)" == "Darwin arm64" ]] || { echo "runner is $(uname -sm), not Darwin arm64" >&2; exit 1; }
+          name="daim_${VERSION}_darwin_arm64"
+          .github/scripts/verify-package.sh "dist/$name.tar.gz" "dist/$name.manifest.json"
+          sw_vers
+
+  publish:
+    name: Publish release
+    needs: [check, build, verify]
+    if: ${{ !cancelled() && needs.verify.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+
+      - name: Download packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: package-*
+          path: ${{ runner.temp }}/dist
+          merge-multiple: true
+
+      - name: Render formula and checksums
+        env:
+          TAG: ${{ needs.check.outputs.tag }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          set -euo pipefail
+          dist="$RUNNER_TEMP/dist"
+
+          {
+            echo "## Platforms"
+            echo
+            for platform in darwin_arm64 darwin_amd64 linux_arm64 linux_amd64; do
+              if [[ -f "$dist/daim_${VERSION}_$platform.tar.gz" ]]; then
+                echo "- ${platform/_//}: included"
+              else
+                echo "- ${platform/_//}: omitted, because its build failed"
+              fi
+            done
+            echo
+            echo "To install and set up daim, follow the [Quick start](https://github.com/$GITHUB_REPOSITORY#quick-start)."
+          } > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
+
+          go run ./internal/release/mkformula -repository "$GITHUB_REPOSITORY" -version "$TAG" -out "$dist/daim.rb" "$dist"/*.tar.gz
+          (cd "$dist" && sha256sum -- *.tar.gz *.manifest.json daim.rb > SHA256SUMS)
+          cat "$dist/SHA256SUMS"
+
+      - name: Upload draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+          PRERELEASE: ${{ needs.check.outputs.prerelease }}
+          DRY_RUN: ${{ needs.check.outputs.dry_run }}
+        run: |
+          set -euo pipefail
+          dist="$RUNNER_TEMP/dist"
+
+          if state="$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            if [[ "$state" != "true" ]]; then
+              echo "Release $TAG is already published and immutable; release a new version instead." >&2
+              exit 1
+            fi
+            # A draft is left by an earlier failed run. Drafts are mutable and
+            # unpublished, so replace it rather than reuse unknown assets.
+            gh release delete "$TAG" --yes
+          fi
+
+          flags=()
+          [[ "$PRERELEASE" == "true" ]] && flags+=(--prerelease)
+          # A real release requires its pushed tag. A dry-run draft names a tag
+          # that does not exist; only publication would create it.
+          if [[ "$DRY_RUN" == "true" ]]; then
+            flags+=(--target "$GITHUB_SHA")
+          else
+            flags+=(--verify-tag)
+          fi
+
+          gh release create "$TAG" --draft \
+            --title "daim $TAG" --generate-notes --notes-file "$RUNNER_TEMP/notes.md" \
+            "${flags[@]}" \
+            "$dist"/*.tar.gz "$dist"/*.manifest.json "$dist/daim.rb" "$dist/SHA256SUMS"
+
+      - name: Check draft assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          set -euo pipefail
+          dist="$RUNNER_TEMP/dist"
+          check="$RUNNER_TEMP/check"
+          mkdir "$check"
+
+          expected="$(find "$dist" -maxdepth 1 -type f -printf '%f\n' | sort)"
+          uploaded="$(gh release view "$TAG" --json assets --jq '.assets[].name' | sort)"
+          if [[ "$expected" != "$uploaded" ]]; then
+            echo "Draft assets differ from the built files." >&2
+            diff <(echo "$expected") <(echo "$uploaded") >&2 || true
+            exit 1
+          fi
+          gh release download "$TAG" --dir "$check"
+          (cd "$check" && sha256sum --check --strict SHA256SUMS)
+          cmp "$dist/SHA256SUMS" "$check/SHA256SUMS"
+
+      - name: Publish release
+        if: ${{ needs.check.outputs.dry_run == 'false' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: gh release edit "$TAG" --draft=false
+
+      - name: Delete dry-run draft
+        if: ${{ always() && needs.check.outputs.dry_run == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          set -euo pipefail
+          state="$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || true)"
+          if [[ "$state" == "true" ]]; then
+            gh release delete "$TAG" --yes
+          elif [[ -n "$state" ]]; then
+            echo "Dry-run release $TAG is unexpectedly published." >&2
+            exit 1
+          fi
+
+  tap-preflight:
+    name: Check tap publication
+    needs: check
+    # Runs beside the build, so a dry run checks the distribution's tap
+    # credentials even when a build or verification fails.
+    if: ${{ needs.check.outputs.dry_run == 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/publish-tap.yml
+    with:
+      repository: ${{ github.repository }}
+      tag: ${{ needs.check.outputs.tag }}
+      version: ${{ needs.check.outputs.version }}
+      prerelease: ${{ needs.check.outputs.prerelease == 'true' }}
+      dry_run: true
+      formula_asset: daim.rb
+    # The hook is distribution-owned, so this shared workflow does not know
+    # which credentials it needs. Every secret goes only to this hook from the
+    # same commit; the hook passes on only the ones its own steps need.
+    secrets: inherit
+
+  tap-publish:
+    name: Publish to tap
+    needs: [check, publish]
+    # Without a status function, the implicit success() also fails when an
+    # omitted secondary build failed further up the chain, which would skip
+    # the tap update for a release that was published. A failure here leaves
+    # the published release as it is.
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.check.outputs.dry_run == 'false' && needs.check.outputs.prerelease == 'false' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/publish-tap.yml
+    with:
+      repository: ${{ github.repository }}
+      tag: ${{ needs.check.outputs.tag }}
+      version: ${{ needs.check.outputs.version }}
+      prerelease: false
+      dry_run: false
+      formula_asset: daim.rb
+    # See tap-preflight.
+    secrets: inherit

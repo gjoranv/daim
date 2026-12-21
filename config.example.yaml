@@ -1,0 +1,151 @@
+# daim configuration example.
+#
+# Copy to ~/.config/daim/config.yaml (or point $DAIM_CONFIG at it) and edit.
+# The personal bundle below is the only active source. Replace its checkout
+# path. Optional sources are commented out; uncomment and edit only those you
+# use.
+# All site-specific settings live here, outside the daim repository: checkout
+# paths, source definitions, cache location, and query-log location. daim itself
+# ships no personal or site-specific paths. Unknown keys are rejected.
+
+# Derived, disposable local state: cached repository files and issue mirrors.
+# Never commit it; deleting it loses nothing because `daim sync` rebuilds it.
+cache_dir: ~/.cache/daim
+
+# Append-only JSONL query log for measuring recall frequency and distinguishing
+# human from agent queries. Local state; never committed.
+query_log: ~/.local/state/daim/queries.jsonl
+
+# Optional: link patterns for surfaces whose contents expire, such as CI runs
+# and dashboards. `daim lint` warns when a bundle entry's `sources[].resource`
+# contains one of these patterns, so you can cite a durable artifact instead.
+# Matching ignores case and can occur anywhere in the URL. `*` matches any
+# number of characters, including `/`. Everything else is matched as written.
+# With no patterns, link durability is not checked.
+# ephemeral_links:
+#   - ci.example.com/pipeline/*/run/
+#   - dashboards.example.com/d/
+
+# Each source declares who may read it and what it represents:
+#
+#   audience   operator | team | world
+#   role       bundle | docs | plans | records | staging
+#
+# Use `path`, `glob`, or `checkout` for a local Markdown tree, or `repo` for a
+# GitHub issue mirror. Use `repo` with `content: files` for a read-only cached
+# copy of a repository's files, and run `daim sync` to acquire it. Checkout and
+# cached file sources may add `subpath`. File sources may add `include` and
+# `exclude`; patterns with `/` match relative paths, while other patterns match
+# names at any depth. `**` spans directories.
+#
+# For glob roots, `attribution` is `basename` (the default) or `claude-project`.
+# `reviewed` overrides the status inferred from audience and role.
+#
+# Bundles use `path`, `checkout`, or a read-only `repo` with `content: files`;
+# staging requires `audience: operator`.
+# Source names are unique ID prefixes and may not contain `:`, `#`, or surrounding
+# whitespace. See docs/sources.md for behavior and examples.
+#
+# Named checkouts keep machine-specific repository paths separate from source
+# definitions. Paths must be absolute or start with `~/`. Set them to match this
+# machine's clone layout; a source remains unavailable until its repository
+# exists there.
+checkouts:
+  personal-bundle: ~/git/you/daim-personal
+  # service-repo: ~/git/your-org/your-service
+  # common-bundle: ~/git/your-org/your-common-bundle
+  # records-repo: ~/git/your-org/your-records
+
+sources:
+  # Personal bundle: operator-only living knowledge. Autonomous writes are
+  # unreviewed by default until promoted.
+  - name: personal
+    audience: operator
+    role: bundle
+    checkout: personal-bundle
+    catalogs: generated
+
+  # A repository's team-internal documentation. Repo docs are federated,
+  # read-side sources, not managed bundles.
+  # - name: repo-docs
+  #   audience: team
+  #   role: docs
+  #   checkout: service-repo
+  #   subpath: docs
+
+  # The same kind of documentation read from a cached copy instead of a local
+  # checkout. `daim sync` fetches only the selected files of the default branch.
+  # A cached source is read-only, even when it is a bundle.
+  # - name: product-docs
+  #   audience: team
+  #   role: docs
+  #   repo: github.com/your-org/your-product
+  #   content: files
+  #   subpath: docs
+
+  # Built-in Claude Code memory: operator-only staging material. The
+  # `claude-project` attribution derives each project label included in entry
+  # IDs from Claude Code's project directory or memory symlink.
+  # - name: agent-memory
+  #   audience: operator
+  #   role: staging
+  #   glob: ~/.claude/projects/*/memory
+  #   attribution: claude-project
+  #   exclude:
+  #     - "CLAUDE.md"
+  #     - "CLAUDE.local.md"
+  #     - "CLAUDE.*.md"
+  #     - "MEMORY.md"
+  #     - "README.md"
+
+  # Common bundle: reviewed, team-readable living knowledge. `catalogs`
+  # enables per-directory entry tables, maintained by `daim catalog`: the
+  # `## Entries` section of each index.md is machine-owned, so never hand-write
+  # inside it (framing prose goes under a heading of its own).
+  # - name: common
+  #   audience: team
+  #   role: bundle
+  #   checkout: common-bundle
+  #   catalogs: generated
+
+  # Frozen team-readable work and decision records. This is semantically
+  # distinct from both repo docs and mutable plan issues.
+  # - name: records
+  #   audience: team
+  #   role: records
+  #   checkout: records-repo
+  #   subpath: records
+  #   exclude:
+  #     - "README.md"
+
+  # GitHub plan issues, mirrored to cache_dir by `daim sync` and chunked into
+  # the issue body plus one entry per comment. Plans are mutable work
+  # narratives, unlike records. They are unreviewed by default regardless of
+  # whether an issue is open or closed. `repo` alone selects issues; the
+  # `owner/name` shorthand is also accepted.
+  # - name: plans
+  #   audience: team
+  #   role: plans
+  #   repo: github.com/your-org/your-plans
+  #   state: all                 # open | closed | all; default all
+
+  # Source-wide override: this docs-shaped tree contains unreviewed drafts, so
+  # it differs from the normal reviewed default for role docs.
+  # - name: draft-notes
+  #   audience: operator
+  #   role: docs
+  #   path: ~/notes/drafts
+  #   reviewed: false
+
+  # Staging inbox: an operator-only tree of unreviewed markdown entries. daim
+  # ignores OKF structural files (index.md, log.md) and dot-directories.
+  # Include/exclude patterns without a slash match a base name at any depth;
+  # patterns containing a slash match paths relative to the source root, and
+  # ** spans any number of path segments.
+  # - name: inbox
+  #   audience: operator
+  #   role: staging
+  #   path: ~/your-inbox-dir
+  #   exclude:
+  #     - "README.md"
+  #     - "drafts/**"

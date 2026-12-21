@@ -1,0 +1,21 @@
+# Dependabot proposes updates to the Go modules and to the commit-pinned
+# GitHub Actions. A maintainer reviews and merges each proposal; nothing merges
+# automatically. docs/releasing.md describes how to review them.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      golang-x:
+        patterns:
+          - golang.org/x/*
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns:
+          - "*"

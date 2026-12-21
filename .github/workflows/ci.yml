@@ -1,0 +1,49 @@
+name: CI
+
+# Vets and tests every push to main and every pull request on Linux and macOS.
+# The release workflow runs its own tests before it builds a release.
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request supersedes its running check. Each
+# push to main gets its own group, because a group holds only one pending run
+# and a newer one would cancel it, leaving that push unchecked.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Test with the latest patch in the supported Go series, as the release
+# workflow builds with. go.mod sets the minimum.
+env:
+  GO_VERSION: '1.26.x'
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test ./...

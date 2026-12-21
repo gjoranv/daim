@@ -1,0 +1,9 @@
+# Build output
+/daim
+/bin/
+
+# Local state must never be committed: the query log and the plan-issue mirror
+# cache live outside the repo by default (see config.example.yaml), but guard
+# against accidental in-tree config or state.
+/config.yaml
+*.local.yaml

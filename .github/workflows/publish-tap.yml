@@ -1,0 +1,182 @@
+name: Publish to tap
+
+# The tap hook of this repository. The shared release workflow calls it in
+# dry-run mode during a dry run, and again after it publishes a stable release.
+# docs/releasing.md describes the inputs and the guarantees this hook keeps.
+#
+# This repository publishes to the gjoranv/tap tap (gjoranv/homebrew-tap). A
+# GitHub App installed only on the tap provides the credential: its client ID
+# is the HOMEBREW_TAP_APP_CLIENT_ID variable and its private key the
+# HOMEBREW_TAP_APP_PRIVATE_KEY secret. A dry run checks that the App can write
+# to the tap; a stable release commits the release's formula unchanged to the
+# tap's main branch.
+
+on:
+  workflow_call:
+    inputs:
+      repository:
+        description: GitHub owner/name of the repository that publishes the release
+        required: true
+        type: string
+      tag:
+        description: Release tag, or the throwaway tag of a dry run
+        required: true
+        type: string
+      version:
+        description: Release version without the leading v
+        required: true
+        type: string
+      prerelease:
+        description: Whether the release is a prerelease, which never updates a tap
+        required: true
+        type: boolean
+      dry_run:
+        description: Check credentials only; nothing is published
+        required: true
+        type: boolean
+      formula_asset:
+        description: Release asset that holds the rendered Homebrew formula
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  TAP_OWNER: gjoranv
+  TAP_REPOSITORY: homebrew-tap
+  TAP_BRANCH: main
+  FORMULA_PATH: Formula/daim.rb
+
+jobs:
+  check-credentials:
+    name: Check tap credentials
+    if: ${{ inputs.dry_run }}
+    runs-on: ubuntu-latest
+    steps:
+      # The same token request as a release makes, so a missing App, key, or
+      # contents write permission fails the dry run instead of a release.
+      - name: Create GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.HOMEBREW_TAP_APP_CLIENT_ID }}
+          private-key: ${{ secrets.HOMEBREW_TAP_APP_PRIVATE_KEY }}
+          owner: ${{ env.TAP_OWNER }}
+          repositories: ${{ env.TAP_REPOSITORY }}
+          permission-contents: write
+
+      # Read-only checks: the token reaches the tap, and its branch exists.
+      - name: Check tap access
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+        run: |
+          set -euo pipefail
+          tap="$TAP_OWNER/$TAP_REPOSITORY"
+          repositories="$(gh api /installation/repositories --jq '.repositories[].full_name')"
+          echo "$APP_SLUG can reach: $repositories"
+          grep -qx "$tap" <<< "$repositories" || {
+            echo "The $APP_SLUG App cannot reach $tap." >&2
+            exit 1
+          }
+          gh api "repos/$tap/branches/$TAP_BRANCH" --jq .name > /dev/null
+          {
+            echo "The $APP_SLUG App got a token with contents write permission that reaches $tap, whose $TAP_BRANCH branch exists."
+            echo "Branch rules on $TAP_BRANCH were not tested. This dry run changed nothing."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  update-tap:
+    name: Update tap formula
+    # The release workflow calls this hook only for published stable releases;
+    # the check here keeps a prerelease or dry run from reaching the tap even if
+    # that changes.
+    if: ${{ !inputs.dry_run && !inputs.prerelease }}
+    runs-on: ubuntu-latest
+    steps:
+      # A rerun of an older release's failed tap job would otherwise put its
+      # formula back over a newer one, so every attempt checks first that this
+      # release is still the latest stable release, ordered as
+      # .github/scripts/check-release-tag.sh orders tags. A lookup failure
+      # stops the job.
+      - name: Check that the release is the latest
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ inputs.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          stable='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          tags="$(gh release list --repo "$REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 1000 --json tagName --jq '.[].tagName')"
+          if ! grep -qxF "$TAG" <<< "$tags"; then
+            echo "$TAG is not a published stable release of $REPOSITORY." >&2
+            exit 1
+          fi
+          latest="v$(grep -E "$stable" <<< "$tags" | sed 's/^v//' | sort -V | tail -n 1)"
+          if [[ "$latest" == "$TAG" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            message="Skipping the tap update because the stable release $latest is newer than $TAG."
+            echo "::warning::$message"
+            echo "$message" >> "$GITHUB_STEP_SUMMARY"
+            echo "current=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download the release's formula
+        if: ${{ steps.latest.outputs.current == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ inputs.repository }}
+          TAG: ${{ inputs.tag }}
+          FORMULA_ASSET: ${{ inputs.formula_asset }}
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" --repo "$REPOSITORY" --pattern "$FORMULA_ASSET" --dir "$RUNNER_TEMP/release"
+
+      - name: Create GitHub App token
+        if: ${{ steps.latest.outputs.current == 'true' }}
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.HOMEBREW_TAP_APP_CLIENT_ID }}
+          private-key: ${{ secrets.HOMEBREW_TAP_APP_PRIVATE_KEY }}
+          owner: ${{ env.TAP_OWNER }}
+          repositories: ${{ env.TAP_REPOSITORY }}
+          permission-contents: write
+
+      # The formula is published exactly as the release contains it, as one
+      # commit on the tap's branch. The tap's file is compared by Git blob
+      # SHA, and passing that SHA makes GitHub reject the commit if the file
+      # changed since it was read.
+      - name: Commit the formula to the tap
+        if: ${{ steps.latest.outputs.current == 'true' }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          FORMULA_ASSET: ${{ inputs.formula_asset }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          tap="$TAP_OWNER/$TAP_REPOSITORY"
+          formula="$RUNNER_TEMP/release/$FORMULA_ASSET"
+          contents="repos/$tap/contents/$FORMULA_PATH"
+          if sha="$(gh api "$contents?ref=$TAP_BRANCH" --jq .sha 2> "$RUNNER_TEMP/error")"; then
+            if [[ "$sha" == "$(git hash-object "$formula")" ]]; then
+              echo "$tap already has the daim $VERSION formula; nothing to commit." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          elif grep -q "HTTP 404" "$RUNNER_TEMP/error"; then
+            sha=""
+          else
+            cat "$RUNNER_TEMP/error" >&2
+            exit 1
+          fi
+          args=(-X PUT "$contents"
+            -f message="daim $VERSION"
+            -f content="$(base64 -w0 "$formula")"
+            -f branch="$TAP_BRANCH")
+          if [[ -n "$sha" ]]; then
+            args+=(-f sha="$sha")
+          fi
+          commit="$(gh api "${args[@]}" --jq .commit.html_url)"
+          echo "Committed the daim $VERSION formula to $tap: $commit" >> "$GITHUB_STEP_SUMMARY"

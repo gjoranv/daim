@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "build_kind": "release",
+  "identity": {
+    "version": "v0.1.0",
+    "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "dirty": false
+  },
+  "skills": [
+    "daim-recall",
+    "daim-capture",
+    "daim-promote",
+    "daim-triage",
+    "daim-audit"
+  ],
+  "files": [
+    {
+      "path": "bin/daim",
+      "sha256": "e7174613a8da68890df86841354d687972f316ff40c62ac94295620f44444878"
+    },
+    {
+      "path": "share/daim/LICENSE",
+      "sha256": "00765bbedda273292561d03662c4ae83c69eac2deb07cdb18d2346020b8c3fa5"
+    },
+    {
+      "path": "share/daim/config.example.yaml",
+      "sha256": "f306b85b98942b7695337e5c1fe3613d282c917f3521216eb7be71e770e4259d"
+    },
+    {
+      "path": "share/daim/licenses/example.com/notice/LICENSE",
+      "sha256": "c856b37925c9b586eb137d31ef8496c12077293ad6c4c9eb03b68ef928054c90"
+    },
+    {
+      "path": "share/daim/skills/daim-audit/SKILL.md",
+      "sha256": "8774ba5b94d12d5b311a42f7033967a300ff8d2c39d82724d0526c45670da677"
+    },
+    {
+      "path": "share/daim/skills/daim-capture/SKILL.md",
+      "sha256": "f8c33e924e1007ebe55d0fe047707fd9b4411b03e0d94971452dcb4bf7b79df5"
+    },
+    {
+      "path": "share/daim/skills/daim-capture/assets/pr-body.md",
+      "sha256": "e8017d9d50b06734634c97cb6acd256f95c701cfbbc32c52f4cbea02285a847d"
+    },
+    {
+      "path": "share/daim/skills/daim-promote/SKILL.md",
+      "sha256": "796670049a02faccdfeffb8e58bfa651bdacca71859e130fa7300737af91affa"
+    },
+    {
+      "path": "share/daim/skills/daim-recall/SKILL.md",
+      "sha256": "e31a33dd6a2a808ab7045f9c2be32fc06d0011f0de556c2b507776d90e879859"
+    },
+    {
+      "path": "share/daim/skills/daim-triage/SKILL.md",
+      "sha256": "f7773e80b53468a2b73aa007a7d545749724d57befb6a8790557c591c2b36b40"
+    }
+  ]
+}

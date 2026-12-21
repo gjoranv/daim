@@ -1,0 +1,12 @@
+# daim-specific metadata for this managed bundle.
+#
+# `entry_types` is the complete local vocabulary. It is intentionally separate
+# from index.md, whose frontmatter is reserved by OKF for `okf_version`.
+entry_types:
+  - decision
+  - gotcha
+  - module-behavior
+  - failed-approach
+  - pointer
+  - process
+  - reference
