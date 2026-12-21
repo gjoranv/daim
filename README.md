@@ -126,8 +126,16 @@ control:
 
 ```sh
 daim init ~/git/you/daim-personal
+git -C ~/git/you/daim-personal init --initial-branch=main
+git -C ~/git/you/daim-personal add .
+git -C ~/git/you/daim-personal commit -m "Initialize personal daim bundle"
 mkdir -p ~/.config/daim
 ```
+
+A bundle can stay local. To keep a hosted copy that the skills synchronize,
+add it as `origin` as
+[Create and configure a bundle](docs/bundles.md#create-and-configure-a-bundle)
+shows.
 
 Configure it in `~/.config/daim/config.yaml`. Give the bundle's local checkout
 a name under `checkouts`, then use that name in the source definition:
