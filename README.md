@@ -97,16 +97,27 @@ so deleting them does not delete the knowledge.
 
 ### Install daim
 
-You need Go 1.26.1 or newer. Clone daim and install the CLI from that checkout:
+With [Homebrew](https://brew.sh) on macOS or Linux, install the latest release
+from the project's tap:
+
+```sh
+brew install gjoranv/tap/daim
+daim version
+```
+
+Homebrew installs the CLI and the agent skills, but does not activate the
+skills; [Install the agent skills](#install-the-agent-skills) does that.
+
+To modify daim or follow its main branch, install it from a clone instead. You
+need Go 1.26.1 or newer:
 
 ```sh
 git clone https://github.com/gjoranv/daim.git ~/git/daim
 go -C ~/git/daim install ./cmd/daim
-mkdir -p ~/.config/daim
 ```
 
-Make sure `~/go/bin` is on `PATH`. Keep the checkout: setup uses it for the
-agent skills later.
+Make sure `~/go/bin` is on `PATH`. Keep the clone: setup links the agent skills
+from it.
 
 ### Create a personal bundle
 
@@ -115,6 +126,7 @@ control:
 
 ```sh
 daim init ~/git/you/daim-personal
+mkdir -p ~/.config/daim
 ```
 
 Configure it in `~/.config/daim/config.yaml`. Give the bundle's local checkout
@@ -142,7 +154,15 @@ daim sources
 
 ### Install the agent skills
 
-Let setup activate the matching skills from the same checkout:
+Start each agent you use at least once, so that its configuration directory
+exists. Then preview the setup and apply it. After a Homebrew install:
+
+```sh
+daim setup --preview
+daim setup
+```
+
+From a clone, pass its path, so that the skills come from the clone:
 
 ```sh
 daim setup --checkout ~/git/daim --preview
@@ -152,17 +172,18 @@ daim setup --checkout ~/git/daim
 Setup links every supported skill into `~/.claude/skills` for Claude Code and
 `~/.agents/skills` for Codex, for each agent whose configuration directory
 exists, and records the links it owns. The preview shows every change first.
-Skill edits in the checkout take effect when your agent reloads them. Setup
-checks that the `daim` on your `PATH` is the binary you are running and that it
-supports the same skills as the checkout.
+Setup checks that the `daim` on your `PATH` is the binary you are running. From
+a clone, it also checks that the CLI supports the same skills as the clone, and
+skill edits in the clone take effect when your agent reloads them.
 
 If you linked the skills by hand before, setup reports those links as conflicts
-and changes nothing. Migrate them explicitly; setup moves the old links to a
-backup under `~/.local/state/daim/setup-backups/`:
+and changes nothing. Migrate them explicitly, adding `--checkout ~/git/daim` for
+a clone; setup moves the old links to a backup under
+`~/.local/state/daim/setup-backups/`:
 
 ```sh
-daim setup --checkout ~/git/daim --migrate --preview
-daim setup --checkout ~/git/daim --migrate --yes
+daim setup --migrate --preview
+daim setup --migrate --yes
 ```
 
 `daim setup --remove` removes the links that setup created. See
@@ -330,9 +351,16 @@ review, correct, or share knowledge with your agent.
 
 ## Installation options
 
-The Quick start installs daim from a clone of this repository. To use a tagged
-release, check out the tag in your clone and reinstall the CLI. The skill links
-point into the clone, so they follow the same version:
+To upgrade a Homebrew installation, upgrade the package and run setup again:
+
+```sh
+brew upgrade gjoranv/tap/daim
+daim setup
+```
+
+In a clone, check out a tagged release or pull main, then reinstall the CLI and
+run setup again. The skill links point into the clone, so they follow the same
+version:
 
 ```sh
 git -C ~/git/daim checkout vX.Y.Z
@@ -342,19 +370,10 @@ daim setup --checkout ~/git/daim
 
 Setup links any skill the new version added; see [Upgrade](docs/setup.md#upgrade).
 `daim version` identifies the installed build. Start a fresh agent session after
-switching versions.
+upgrading or switching versions.
 
-With [Homebrew](https://brew.sh), install a release from the project's tap
-instead, then activate the agent skills as your own user:
-
-```sh
-brew install gjoranv/tap/daim
-daim setup
-```
-
-Homebrew installs only the package; `daim setup` links its skills, as
-[Setup](docs/setup.md#activate-the-skills) describes. Run `daim setup --remove`
-before `brew uninstall daim`.
+Run `daim setup --remove` before `brew uninstall daim` or before deleting the
+clone, so that no skill links are left behind.
 
 Each release also publishes package archives for macOS and Linux, on arm64 and
 amd64. The test suite runs on Linux and macOS, but only the macOS arm64 package
@@ -370,11 +389,23 @@ and fetches work offline, reading caches from the last successful sync.
 
 Follow [Configure sources](docs/sources.md) to build a setup from a personal
 bundle through optional shared and external sources. The full commented
-configuration is in [`config.example.yaml`](config.example.yaml):
+configuration is in [`config.example.yaml`](config.example.yaml). If you
+already have a configuration, such as the one from the Quick start, copy only
+the sources you need from the example rather than replacing the file.
+
+When no configuration exists yet, you can start from the example. Copy it from
+a Homebrew installation:
 
 ```sh
 mkdir -p ~/.config/daim
-cp config.example.yaml ~/.config/daim/config.yaml
+cp "$(brew --prefix)/opt/daim/share/daim/config.example.yaml" ~/.config/daim/config.yaml
+```
+
+Or from a clone:
+
+```sh
+mkdir -p ~/.config/daim
+cp ~/git/daim/config.example.yaml ~/.config/daim/config.yaml
 ```
 
 Open `~/.config/daim/config.yaml` in your preferred editor. The example starts
