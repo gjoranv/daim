@@ -108,6 +108,17 @@ any other change.
    branch, and update both checkouts. If the distribution changed a shared file
    first, make the same change in daim before you continue.
 
+   To find such a change, run the check and, for each file it reports as
+   `content differs`, look for the distribution's copy in daim's history of
+   that file, with the module path replaced by daim's:
+
+   ```sh
+   h=$(perl -0777 -pe 's{(?<![\w.-])github\.com/example-corp/daim(?![\w-]|\.[\w.-])}{github.com/example/daim}g' path/to/file | git hash-object --stdin)
+   git -C ~/src/daim log --all --format= --raw --no-abbrev -- path/to/file | awk '{print $4}' | grep -qx "$h" || echo "changed first: path/to/file"
+   ```
+
+   A file whose copy daim never held was changed in the distribution.
+
 2. On a new branch of the distribution, run the check against that commit and
    resolve each line it reports:
 
@@ -129,6 +140,19 @@ any other change.
 
    If the distribution should keep a difference instead, declare it in the
    exception file in the same change.
+
+   The check never compares the files the exception file lists under `differ`,
+   so it does not report daim's changes to them. Compare daim's versions of
+   those files between the commit the distribution last mirrored, which the
+   trailer lookup below finds, and the commit you are mirroring:
+
+   ```sh
+   git -C ~/src/daim diff <last mirrored commit> <commit> -- <each file listed under differ>
+   ```
+
+   Carry over changes to text that describes shared behavior, such as what a
+   skill does, so the distribution's own pages stay true to the files it
+   mirrors.
 
 3. Commit, and end the commit message, after a blank line, with a trailer that
    names the full daim commit you mirrored:
