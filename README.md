@@ -24,6 +24,10 @@ agent tool.
 
 ## The memory loop
 
+daim is built around a loop: each session recalls what earlier sessions
+captured, then captures what later sessions should know. Existing sources give
+recall more to find, and promotion shares selected knowledge with your team.
+
 ```mermaid
 flowchart LR
   subgraph Existing[Existing sources, read only]
